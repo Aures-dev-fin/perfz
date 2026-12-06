@@ -90,6 +90,11 @@ label>input{margin-top:6px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
 .row{display:flex;gap:8px;align-items:center}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.gsh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.steps{margin:4px 0 14px;padding-left:20px;font-size:14px;color:var(--mut);line-height:1.5}
+.steps li{margin:0 0 8px}
+.steps b{color:var(--ink);font-weight:600}
+.btn:disabled,.btn2:disabled{opacity:.5}
 details.more{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
 details.more summary{list-style:none;min-height:44px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600;color:var(--ink)}
 details.more summary::-webkit-details-marker{display:none}
@@ -549,6 +554,37 @@ html.rm *,html.rm *::before,html.rm *::after{animation-duration:.001ms!important
   <header class="hd"><div><small id="histCount"></small><h1>Historique</h1></div></header>
   <div class="seg" id="histSeg"><span class="knob"></span><button type="button" class="on" data-v="s">Séances</button><button type="button" data-v="p">Pesées</button></div>
   <div id="histList"></div>
+  <div class="card" id="gsCard" style="margin-top:18px">
+    <div class="gsh"><h3>Google Sheet</h3><span class="badge" id="gsBadge">Désactivé</span></div>
+    <div class="sub" id="gsSub"></div>
+    <div id="gsOff">
+      <label for="gsUrl">Adresse du script</label>
+      <input id="gsUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+      <div id="gsKeyBox" hidden>
+        <label for="gsKey">Clé (onglet Connexion de ton Google Sheet)</label>
+        <input id="gsKey" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
+      <button type="button" class="btn" id="gsConnect">Connecter</button>
+      <details class="more">
+        <summary>Comment faire<svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <ol class="steps">
+          <li>Sur ordinateur, crée un Google Sheet vide (<b>sheets.new</b>).</li>
+          <li><b>Extensions › Apps Script</b> : efface tout, colle le script, enregistre.</li>
+          <li><b>Déployer › Nouveau déploiement</b>, type <b>Application Web</b>. Exécuter en tant que : <b>moi</b>. Qui a accès : <b>tout le monde</b>.</li>
+          <li>Autorise l’accès. Si Google prévient que l’app n’est pas validée : <b>Paramètres avancés</b>, puis <b>Accéder à…</b> (c’est ton propre script).</li>
+          <li>Copie l’adresse de l’application Web, qui finit par <b>/exec</b>, et colle-la ici.</li>
+        </ol>
+        <button type="button" class="btn2" id="gsCopyScript"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copier le script</button>
+      </details>
+    </div>
+    <div id="gsOn" hidden>
+      <div class="g2" style="gap:10px;margin-top:14px">
+        <button type="button" class="btn2" id="gsNow"><svg class="ic" aria-hidden="true"><use href="#i-ul"/></svg>Envoyer</button>
+        <button type="button" class="btn2" id="gsPull"><svg class="ic" aria-hidden="true"><use href="#i-dl"/></svg>Récupérer</button>
+      </div>
+      <button type="button" class="lnk" id="gsDisc" style="margin-top:6px">Déconnecter</button>
+    </div>
+  </div>
   <div class="card" style="margin-top:18px">
     <h3>Sauvegarde</h3>
     <div class="sub">Tes données restent sur ce téléphone. Sauvegarde-les chaque semaine : Sauvegarder ouvre le menu Partager, envoie-toi le fichier par mail ou range-le dans Fichiers. Copier sert de secours.</div>
@@ -736,7 +772,7 @@ const rangeTxt=m=>{const a=dt(m),b=dt(addDays(m,6));return a.getMonth()===b.getM
 /* ---------- Données ---------- */
 function norm(d){d=d&&typeof d==='object'&&!Array.isArray(d)?d:{};return Object.assign({},d,{seances:Array.isArray(d.seances)?d.seances:[],poids:Array.isArray(d.poids)?d.poids:[],hauteur:+d.hauteur||193,plan:Array.isArray(d.plan)?d.plan:[]});}
 function load(){try{const raw=localStorage.getItem(KEY);return norm(raw?JSON.parse(raw):{});}catch(e){return norm({});}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){toast('Enregistrement impossible sur cet appareil','warn');}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){toast('Enregistrement impossible sur cet appareil','warn');}gsSoon();}
 function lsGet(k){try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}}
 function lsSet(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 let db=load(),demo=false,demoCache=null;
@@ -1355,8 +1391,7 @@ $('copyBtn').onclick=async()=>{
   try{await navigator.clipboard.writeText(txt);markBackup();toast('Copié : colle-le dans Notes ou un mail');}
   catch(e){const ta=$('expTa');ta.hidden=false;ta.value=txt;ta.focus();ta.select();toast('Copie bloquée : sélectionne le texte affiché','warn');}
 };
-function importText(txt){
-  let d;try{d=norm(JSON.parse(txt));}catch(e){toast('Fichier invalide','warn');return null;}
+function mergeData(d){
   const fresh=!db.seances.length&&!db.poids.length;let a=0,b=0,c=0;
   const ids=new Set(db.seances.map(s=>String(s.id)));
   d.seances.forEach(s=>{if(!ids.has(String(s.id))){db.seances.push(s);a++;}});
@@ -1367,11 +1402,126 @@ function importText(txt){
   if(fresh)db.hauteur=d.hauteur;
   if(d.profil&&typeof d.profil==='object'&&!(db.profil&&Object.keys(db.profil).length))db.profil=Object.assign({},d.profil);
   persist();$('hauteur').value=db.hauteur;refreshAll();
-  toast('Import : '+plural(a,'séance')+', '+plural(b,'pesée')+', '+c+' prévue'+(c>1?'s':''));
   return {a,b,c};
+}
+const mergeTxt=r=>plural(r.a,'séance')+', '+plural(r.b,'pesée')+', '+r.c+' prévue'+(r.c>1?'s':'');
+function importText(txt){
+  let d;try{d=norm(JSON.parse(txt));}catch(e){toast('Fichier invalide','warn');return null;}
+  const r=mergeData(d);
+  toast('Import : '+mergeTxt(r));
+  return r;
 }
 $('importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{importText(await f.text());}catch(err){toast('Fichier illisible','warn');}e.target.value='';};
 $('pasteBtn').onclick=()=>{const v=$('pasteTa').value.trim();if(!v){toast('Colle d’abord un export','warn');return;}importText(v);$('pasteTa').value='';};
+
+/* ---------- Google Sheet ---------- */
+let gsBusy=false,gsAgain=false,gsT=null;
+const gsOn=()=>!!(prefs.gsUrl&&prefs.gsCle);
+const GS_RE=/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec\/?$/;
+const GS_ERR={cle:'Clé refusée par le script. Déconnecte, puis reconnecte avec la clé de l’onglet Connexion.',vide:'Le Sheet contient des données et l’app est vide : touche « Récupérer ».',donnees:'Le script n’a rien reçu. Réessaie.',action:'Script trop ancien : recolle le script et redéploie.'};
+const gT=v=>{v=v==null?'':String(v);return /^[=+\-@']/.test(v)?"'"+v:v;};
+const gN=v=>v==null||v===''||!isFinite(+v)?'':Math.round(+v*100)/100;
+function gsTables(d){
+  const desc=(a,b)=>a.date<b.date?1:a.date>b.date?-1:String(b.id).localeCompare(String(a.id),undefined,{numeric:true});
+  const ses=[...d.seances].filter(s=>s&&typeof s.date==='string').sort(desc),sr=[],se=[];
+  for(const s of ses){
+    const ex=s.exos||[],ti=seanceTitle(s,d);
+    se.push([s.date,gT(ti),gT([...new Set(ex.map(grpOf))].join(', ')),ex.length,ex.reduce((t,e)=>t+sets(e),0),gN(sumVol(s)),gN(ex.reduce((t,e)=>t+cardioMin(e),0))||'',s.forme||'',gT(s.note||'')]);
+    for(const e of ex){
+      const g=grpOf(e);
+      if(e.cardio){sr.push([s.date,gT(ti),gT(e.nom),gT(g),'','','','','',gN(e.cardio.duree),gN(e.cardio.dist),gN(e.cardio.niv)]);continue;}
+      (e.series||[]).forEach((x,i)=>{const kg=+x.kg||0,r=+x.reps||0;sr.push([s.date,gT(ti),gT(e.nom),gT(g),i+1,gN(x.kg),gN(x.reps),infoOf(e.nom).t!=='cardio'?gN(Math.max(0,kg)*r):'',gN(e1rm(kg,r)),'','','']);});
+    }
+  }
+  const po=[...d.poids].filter(p=>p&&typeof p.date==='string').sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(p=>{const t=p.tt||{};return [p.date,gN(p.kg),p.kg>0?gN(imc(p.kg,d.hauteur)):'',gN(p.mg),gN(p.mm),gN(p.eau),gN(p.os),gN(p.visc),gN(t.taille),gN(t.poit),gN(t.bras),gN(t.cuisse)];});
+  const st=new Map();for(const items of agenda(d).values())for(const x of items)if(x.k==='plan')st.set(x.p,ST[x.st]);
+  const pl=(d.plan||[]).filter(p=>p&&typeof p.date==='string').sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.heure||'').localeCompare(a.heure||'')).map(p=>[p.date,p.heure||'',gT(planTitle(p)),gT((p.groupes||[]).join(', ')),gT((p.exos||[]).join(', ')),st.get(p)||'',gT(p.note||'')]);
+  return {
+    seances:{nom:'Séances',cols:['Date','Séance','Groupes','Exercices','Séries','Volume (kg)','Cardio (min)','Forme /10','Note'],rows:se},
+    series:{nom:'Séries',cols:['Date','Séance','Exercice','Groupe','Série','Kg','Reps','Volume (kg)','1RM estimé (kg)','Durée (min)','Distance (km)','Niveau'],rows:sr},
+    pesees:{nom:'Pesées',cols:['Date','Poids (kg)','IMC','Masse grasse (%)','Muscle (kg)','Eau (%)','Os (kg)','Graisse viscérale','Tour de taille (cm)','Poitrine (cm)','Bras (cm)','Cuisse (cm)'],rows:po},
+    plan:{nom:'Planning',cols:['Date','Heure','Séance','Groupes','Exercices','Statut','Note'],rows:pl}
+  };
+}
+async function gsPost(url,body){
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),30000);
+  try{
+    const r=await fetch(url,{method:'POST',body:JSON.stringify(Object.assign({v:1},body)),signal:ac.signal});
+    const txt=await r.text();
+    try{return JSON.parse(txt);}catch(e){throw new Error('notjson');}
+  }finally{clearTimeout(t);}
+}
+function gsWhen(ms){const d=new Date(ms),t=today(),k=ymd(d),h=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});return (k===t?'aujourd’hui':k===addDays(t,-1)?'hier':'le '+d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'}))+' à '+h;}
+function paintGs(){
+  const on=gsOn(),b=$('gsBadge');
+  $('gsOff').hidden=on;$('gsOn').hidden=!on;
+  if(!on&&prefs.gsUrlLast&&!$('gsUrl').value)$('gsUrl').value=prefs.gsUrlLast;
+  let t='Désactivé',c='';
+  if(on){if(gsBusy)t='Copie…';else if(prefs.gsErr){t='À vérifier';c='warn';}else if(prefs.gsDirty){t='En attente';c='warn';}else{t='Connecté';c='good';}}
+  b.textContent=t;b.className='badge '+c;
+  $('gsSub').textContent=!on?'Une copie de tes données dans un Google Sheet à toi, mise à jour toute seule à chaque enregistrement. À régler une fois, sur ordinateur.'
+    :gsBusy?'Copie en cours…'
+    :prefs.gsErr?prefs.gsErr
+    :prefs.gsDirty?(navigator.onLine===false?'Pas de réseau : la copie partira dès que possible.':'Modifications pas encore copiées.')
+    :prefs.gsAt?'Dernière copie '+gsWhen(prefs.gsAt)+'. Chaque enregistrement est copié tout seul.':'Connecté.';
+}
+function gsSoon(){if(!gsOn())return;prefs.gsDirty=true;savePrefs();paintGs();clearTimeout(gsT);gsT=setTimeout(()=>gsSync(false),1500);}
+async function gsSync(manual){
+  clearTimeout(gsT);
+  if(!gsOn())return;
+  if(gsBusy){gsAgain=true;return;}
+  gsBusy=true;paintGs();
+  try{
+    const r=await gsPost(prefs.gsUrl,{action:'sauver',cle:prefs.gsCle,data:JSON.stringify(db),tables:gsTables(db),n:{seances:db.seances.length,pesees:db.poids.length,plan:db.plan.length},at:Date.now()});
+    if(r&&r.ok){prefs.gsAt=Date.now();prefs.lastBackup=prefs.gsAt;prefs.gsDirty=false;prefs.gsErr=null;if(manual)toast('Copié dans Google Sheet');}
+    else{prefs.gsErr=GS_ERR[r&&r.err]||('Erreur dans le script Google'+(r&&r.msg?' : '+r.msg:'.'));if(manual)toast('Copie refusée par le script','warn');}
+  }catch(e){
+    const off=navigator.onLine===false;
+    prefs.gsErr=off?null:'Le script ne répond pas. Nouvel essai au prochain enregistrement.';
+    if(manual)toast(off?'Pas de réseau':'Le script ne répond pas','warn');
+  }finally{
+    gsBusy=false;savePrefs();paintGs();renderBanners();
+    if(gsAgain){gsAgain=false;gsSync(false);}
+  }
+}
+async function gsPull(){
+  const r=await gsPost(prefs.gsUrl,{action:'lire',cle:prefs.gsCle});
+  if(!r||!r.ok){prefs.gsErr=GS_ERR[r&&r.err]||'Lecture impossible.';savePrefs();paintGs();toast('Lecture refusée par le script','warn');return null;}
+  if(!r.data){toast('Le Sheet est encore vide');return {a:0,b:0,c:0};}
+  let d;try{d=norm(JSON.parse(r.data));}catch(e){toast('Copie du Sheet illisible','warn');return null;}
+  if(prefs.gsErr===GS_ERR.vide)prefs.gsErr=null;
+  const m=mergeData(d);
+  toast('Repris du Sheet : '+mergeTxt(m));
+  return m;
+}
+$('gsConnect').onclick=async()=>{
+  const url=$('gsUrl').value.trim(),key=$('gsKey').value.trim()||undefined,btn=$('gsConnect');
+  if(demo){toast('Quitte l’exemple pour connecter ton Google Sheet','warn');return;}
+  if(!GS_RE.test(url)){toast('Colle l’adresse du script, qui finit par /exec','warn');$('gsUrl').focus();return;}
+  btn.disabled=true;btn.textContent='Connexion…';
+  try{
+    const r=await gsPost(url,{action:'connecter',cle:key});
+    if(!r||!r.ok){
+      if(r&&r.err==='cle'){$('gsKeyBox').hidden=false;$('gsKey').focus();toast(key?'Clé refusée':'Ce Sheet est déjà relié : entre sa clé','warn');}
+      else toast('Erreur dans le script Google'+(r&&r.msg?' : '+r.msg:''),'warn');
+      return;
+    }
+    prefs.gsUrl=url;prefs.gsUrlLast=url;prefs.gsCle=r.cle;prefs.gsErr=null;prefs.gsDirty=true;savePrefs();
+    $('gsKey').value='';$('gsKeyBox').hidden=true;
+    const i=r.info||{};
+    if((i.seances||0)+(i.pesees||0)+(i.plan||0)>0)await gsPull();
+    await gsSync(false);
+    if(!prefs.gsErr)toast('Google Sheet connecté');
+  }catch(e){toast('Connexion impossible : vérifie l’adresse et l’accès « Tout le monde »','warn');}
+  finally{btn.disabled=false;btn.textContent='Connecter';paintGs();}
+};
+$('gsNow').onclick=()=>{if(demo){toast('Quitte l’exemple d’abord','warn');return;}gsSync(true);};
+$('gsPull').onclick=async()=>{if(demo){toast('Quitte l’exemple d’abord','warn');return;}const b=$('gsPull');b.disabled=true;try{const m=await gsPull();if(m)await gsSync(false);}catch(e){toast('Le script ne répond pas','warn');}finally{b.disabled=false;}};
+$('gsDisc').onclick=e=>twoStep(e.currentTarget,()=>{['gsUrl','gsCle','gsAt','gsDirty','gsErr'].forEach(k=>delete prefs[k]);savePrefs();paintGs();toast('Déconnecté. Le Sheet garde sa copie.');});
+$('gsCopyScript').onclick=async()=>{const txt=$('gsScript').textContent.trim();try{await navigator.clipboard.writeText(txt);toast('Script copié : colle-le dans Apps Script');}catch(e){toast('Copie bloquée par le navigateur','warn');}};
+addEventListener('online',()=>{if(prefs.gsDirty)gsSync(false);else paintGs();});
+addEventListener('offline',paintGs);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(prefs.gsDirty&&!gsBusy)gsSync(false);else paintGs();}});
 function applyRm(){document.documentElement.classList.toggle('rm',!!prefs.rm);$('rmSw').setAttribute('aria-checked',String(!!prefs.rm||RMq.matches));$('rmNote').textContent=RMq.matches?'Déjà activé par le réglage de l’iPhone (Réduire les animations).':'Coupe les compteurs, les transitions et les graphiques animés.';}
 $('rmSw').onclick=()=>{prefs.rm=!prefs.rm;lsSet(PKEY,prefs);applyRm();rearm();};
 RMq.addEventListener?.('change',()=>{applyRm();rearm();});
@@ -1524,7 +1674,7 @@ function renderTips(){
   if(isIOS)t.push(standalone()?['home','Garde l’icône Perfz','Tes données sont liées à cette icône : si tu la supprimes, elles peuvent partir avec.']:['home','Ajoute l’app à l’écran d’accueil','Dans Safari : Partager, puis « Sur l’écran d’accueil ». Ouvre-la toujours depuis cette icône.']);
   else t.push(['home','Garde la même adresse','Ouvre l’app toujours au même endroit et dans le même navigateur : tes données y sont liées.']);
   t.push(['dl','Sauvegarde chaque semaine','Historique, puis Sauvegarder'+(isIOS?'. Envoie-toi le fichier par mail ou range-le dans Fichiers':'')+'. L’accueil te le rappellera.']);
-  t.push(['ul','Nouveau téléphone ?','Installe l’app, puis reprends ta dernière sauvegarde au démarrage.']);
+  t.push(['ul','Nouveau téléphone ?','Installe l’app, puis reprends ta dernière sauvegarde au démarrage, ou reconnecte ton Google Sheet dans Historique.']);
   $('obWarn').innerHTML=canStore?'':'<div class="alert">'+ic('alert')+'<div class="eb"><b>Ici, rien n’est gardé</b><span>Ce navigateur bloque l’enregistrement : tout sera perdu en fermant la page.</span></div></div>';
   $('obTips').innerHTML=t.map(([i,b,x])=>'<div class="tip"><span class="it">'+ic(i)+'</span><div><b>'+b+'</b><span>'+x+'</span></div></div>').join('');
 }
@@ -1557,6 +1707,165 @@ refreshAll();
 moveBubble(true);
 document.querySelectorAll('.seg').forEach(s=>knob(s,true));
 if(!prefs.onb&&!hasData())openOnb('hello');
+paintGs();
+if(gsOn()&&prefs.gsDirty)setTimeout(()=>gsSync(false),2000);
+</script>
+<script type="text/plain" id="gsScript">
+/**
+ * Perfz → Google Sheet
+ * Reçoit une copie des données de Perfz à chaque enregistrement.
+ * À coller dans ce Google Sheet : Extensions > Apps Script.
+ * Puis Déployer > Nouveau déploiement > Application Web,
+ * « Exécuter en tant que : moi », « Qui a accès : tout le monde ».
+ *
+ * Le script n'a accès qu'à ce Google Sheet (@OnlyCurrentDoc).
+ * @OnlyCurrentDoc
+ */
+
+const MORCEAU = 40000; // une cellule Google Sheets accepte 50 000 caractères au plus
+
+function doGet() {
+  return json({ ok: true, app: 'perfz', msg: 'Script Perfz en place. Colle cette adresse dans Perfz : Historique, Google Sheet.' });
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    const req = JSON.parse(e.postData.contents);
+    return json(traiter(req));
+  } catch (err) {
+    return json({ ok: false, err: 'script', msg: String((err && err.message) || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function traiter(req) {
+  const props = PropertiesService.getScriptProperties();
+  let cle = props.getProperty('cle');
+
+  if (req.action === 'connecter') {
+    if (!cle) {
+      cle = Utilities.getUuid();
+      props.setProperty('cle', cle);
+      ecrireConnexion(cle);
+    } else if (req.cle !== cle) {
+      return { ok: false, err: 'cle' };
+    }
+    return { ok: true, cle: cle, info: infos(props) };
+  }
+
+  if (!cle || req.cle !== cle) return { ok: false, err: 'cle' };
+
+  if (req.action === 'lire') {
+    return { ok: true, data: lireSauvegarde(), info: infos(props) };
+  }
+
+  if (req.action === 'sauver') {
+    const avant = infos(props);
+    const n = req.n || {};
+    const vide = !(n.seances || n.pesees || n.plan);
+    const avaitDes = avant.seances || avant.pesees || avant.plan;
+    // Une app vide n'écrase jamais une copie pleine (nouveau téléphone, app réinstallée…)
+    if (vide && avaitDes && !req.force) return { ok: false, err: 'vide', info: avant };
+    if (typeof req.data !== 'string' || !req.data) return { ok: false, err: 'donnees' };
+    const tables = req.tables || {};
+    Object.keys(tables).forEach(function (k) { ecrireTable(tables[k]); });
+    ecrireSauvegarde(req.data);
+    const info = { seances: n.seances || 0, pesees: n.pesees || 0, plan: n.plan || 0, at: new Date().toISOString() };
+    props.setProperty('infos', JSON.stringify(info));
+    majConnexion(info);
+    return { ok: true, info: info };
+  }
+
+  return { ok: false, err: 'action' };
+}
+
+/* ---------- Onglets ---------- */
+
+function classeur() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function onglet(nom) {
+  const ss = classeur();
+  return ss.getSheetByName(nom) || ss.insertSheet(nom);
+}
+
+function ecrireTable(t) {
+  if (!t || !t.nom || !Array.isArray(t.cols) || !t.cols.length) return;
+  const sh = onglet(t.nom);
+  const largeur = t.cols.length;
+  const lignes = [t.cols].concat((t.rows || []).map(function (r) {
+    const l = (r || []).slice(0, largeur);
+    while (l.length < largeur) l.push('');
+    return l.map(function (v) { return v === null || v === undefined ? '' : v; });
+  }));
+  sh.clearContents();
+  sh.getRange(1, 1, lignes.length, largeur).setValues(lignes);
+  sh.getRange(1, 1, 1, largeur).setFontWeight('bold');
+  sh.setFrozenRows(1);
+}
+
+function ecrireSauvegarde(txt) {
+  const sh = onglet('Sauvegarde');
+  const parts = [];
+  for (let i = 0; i < txt.length; i += MORCEAU) parts.push(['P' + txt.slice(i, i + MORCEAU)]);
+  sh.clearContents();
+  const r = sh.getRange(1, 1, parts.length, 1);
+  r.setNumberFormat('@');
+  r.setValues(parts);
+  sh.getRange(1, 2).setValue('Copie complète pour Perfz. Ne pas modifier.');
+  if (!sh.isSheetHidden() && classeur().getSheets().length > 1) sh.hideSheet();
+}
+
+function lireSauvegarde() {
+  const sh = classeur().getSheetByName('Sauvegarde');
+  if (!sh || sh.getLastRow() < 1) return '';
+  return sh.getRange(1, 1, sh.getLastRow(), 1).getValues()
+    .map(function (r) { return String(r[0]).slice(1); })
+    .join('');
+}
+
+function ecrireConnexion(cle) {
+  const ss = classeur();
+  let sh = ss.getSheetByName('Connexion');
+  if (!sh) {
+    const premiere = ss.getSheets()[0];
+    sh = premiere && premiere.getLastRow() === 0 ? premiere.setName('Connexion') : ss.insertSheet('Connexion', 0);
+  }
+  sh.clearContents();
+  sh.getRange(1, 1, 6, 2).setValues([
+    ['Perfz', ''],
+    ['', ''],
+    ['Clé', cle],
+    ['Dernière copie', 'pas encore'],
+    ['Contenu', ''],
+    ['Sur un nouveau téléphone, Perfz te demandera cette clé. Ne la partage pas.', '']
+  ]);
+  sh.getRange(1, 1).setFontWeight('bold').setFontSize(14);
+  sh.getRange(3, 1, 3, 1).setFontWeight('bold');
+  sh.setColumnWidth(1, 160);
+  sh.setColumnWidth(2, 320);
+}
+
+function majConnexion(info) {
+  const sh = classeur().getSheetByName('Connexion');
+  if (!sh) return;
+  sh.getRange(4, 2).setValue(new Date());
+  sh.getRange(5, 2).setValue(info.seances + ' séances, ' + info.pesees + ' pesées, ' + info.plan + ' séances prévues');
+}
+
+/* ---------- Outils ---------- */
+
+function infos(props) {
+  try { return JSON.parse(props.getProperty('infos') || '{}'); } catch (e) { return {}; }
+}
+
+function json(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
 </script>
 </body>
 </html>
